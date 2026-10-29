@@ -7,6 +7,27 @@
 #include "Compressor.h"
 
 
+//AudioVisualiserComponent only fills the min/max shape, which has zero thickness at 1 sample per column.
+//Stroking the outline as well keeps the waveform visible at full detail.
+class DetailedVisualiser final : public juce::AudioVisualiserComponent
+{
+public:
+    using AudioVisualiserComponent::AudioVisualiserComponent;
+
+    void paintChannel (juce::Graphics& g, juce::Rectangle<float> area,
+                       const juce::Range<float>* levels, int numLevels, int nextSample) override
+    {
+        juce::Path p;
+        getChannelAsPath (p, levels, numLevels, nextSample);
+
+        //Transform the path before stroking so the line width isn't stretched by the vertical scaling
+        p.applyTransform (juce::AffineTransform::fromTargetPoints (0.0f, -1.0f,              area.getX(), area.getY(),
+                                                                   0.0f, 1.0f,               area.getX(), area.getBottom(),
+                                                                   (float) numLevels, -1.0f, area.getRight(), area.getY()));
+        g.fillPath (p);
+        g.strokePath (p, juce::PathStrokeType (1.0f));
+    }
+};
 
 //==============================================================================
 class AudioPluginAudioProcessorEditor final : public juce::AudioProcessorEditor, juce::Timer
@@ -50,7 +71,7 @@ private:
     juce::Label distortionPassesLabel{"distortionPasses", "Passes"};
     juce::AudioProcessorValueTreeState::SliderAttachment distortionPassesSliderAttachment;
 
-    juce::AudioVisualiserComponent visual {1};
+    DetailedVisualiser visual {1};
 
 
     //Compressor

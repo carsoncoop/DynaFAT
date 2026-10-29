@@ -18,8 +18,10 @@ Known bugs:
 - Compressing even in dead zone.
 
 Current To-Do List:
-- Split compressor bands with Linkwitz-Riley filters once per buffer, and process each sample individually
-- Implement "passes" for compressor
+- Distortion output parameter should apply on last pass only
+- Link channel gain on multiband compressor
+- Oversample with distortion
+- Change soft and hard clip algorithms to more efficient and clean curves like Saturator's
 
 Effect Class Layout:
 - Member variables store state of parameters through setter functions

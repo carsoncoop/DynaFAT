@@ -13,6 +13,10 @@ enum DistortionType {
 class Distortion {
     float sampleRate = 44100.0f;
 
+    //Downsample variables
+    std::array<float, 8> hold = {0.0f};
+    int holdCounter = 0;
+
     juce::SmoothedValue<float> smoothedDrive;
     juce::SmoothedValue<float> smoothedThresh;
     juce::SmoothedValue<float> smoothedOutput;

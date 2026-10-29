@@ -56,6 +56,7 @@ public:
 
     juce::AudioProcessorValueTreeState& getState() {return state;}
 
+    juce::AudioBuffer<float> dryBuffer; //For envelope follower
     juce::AudioBuffer<float> visualizerBuffer;
 
     //Filter

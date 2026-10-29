@@ -47,13 +47,12 @@ void Distortion::prepare (double sampleRate, const float drive, const float thre
     smoothedMix.setCurrentAndTargetValue(mix);
 
     passes = numPasses;
+
+    hold.fill (0.0f);
+    holdCounter = 0;
 }
 
 void Distortion::distProcess (juce::AudioBuffer<float>& buffer){
-
-    //Downsample variables
-    float hold = 0.0f;
-    double counter = 0.0f;
 
         for (int s = 0; s < buffer.getNumSamples(); s++){
 
@@ -62,32 +61,36 @@ void Distortion::distProcess (juce::AudioBuffer<float>& buffer){
             const float mix = smoothedMix.getNextValue();
             const float output = smoothedOutput.getNextValue();
 
+            const int holdLength = juce::jmax (1, static_cast<int> (juce::Decibels::gainToDecibels (drive)));
+            const bool captureSample = (holdCounter == 0);
+
             for (int c = 0; c < buffer.getNumChannels(); c++) {
                 for (int p = 0; p < passes; p++) {
                 float signal = buffer.getSample(c, s);
                 switch (distortionAlg)
                 {
-                    case SoftClip:
-                        signal = thresh * std::tanh ((signal * drive) / thresh);
+                    case SoftClip:{
+                        // signal = thresh * std::tanh ((signal * drive) / thresh);
+                        // break;
+                        const float z = juce::jlimit (-juce::MathConstants<float>::halfPi,
+                                   juce::MathConstants<float>::halfPi,
+                                   signal * drive / thresh);
+                        const float z2 = z * z;
+                        signal = thresh * z * (1.0f - z2 * (1.0f / 6.0f - z2 * (1.0f / 120.0f - z2 / 5040.0f)));
                         break;
-
-                    case HardClip:
+                    }
+                    case HardClip: {
                         signal = juce::jlimit (-thresh, thresh, signal * drive);
                         break;
-
+                    }
                     case Foldback:
                         signal = std::abs (std::abs (std::fmod ((signal * drive) - thresh, 4.0f * thresh)) - 2.0f * thresh) - thresh;
                         break;
 
                     case Downsample:
-                        if (counter == 0) {
-                            hold = signal;
-                        }
-                        signal = hold;
-                        counter += 0.5;
-                        if (counter >= static_cast<int>(juce::Decibels::gainToDecibels(drive))) {
-                            counter = 0;
-                        }
+                        if (captureSample)
+                            hold[c] = signal;
+                        signal = hold[c];
                         break;
                 }
                 signal *= output;
@@ -95,5 +98,7 @@ void Distortion::distProcess (juce::AudioBuffer<float>& buffer){
                 buffer.setSample(c, s, signal);
             }
         }
+            if (++holdCounter >= holdLength)
+                holdCounter = 0;
     }
 }

@@ -68,9 +68,8 @@ AudioPluginAudioProcessorEditor::AudioPluginAudioProcessorEditor (AudioPluginAud
     setupLabel(envelopeHeader);
 
     const auto background = getLookAndFeel().findColour (juce::ResizableWindow::backgroundColourId);
-    visual.setBufferSize(90);
-    visual.setSamplesPerBlock(90);
-    visual.setRepaintRate(144);
+    visual.setSamplesPerBlock(64);   //Samples per column. Visible window = width * this / sampleRate (~0.35s at 44.1kHz). Higher = slower scroll
+    visual.setRepaintRate(60);
     visual.setColours(background, juce::Colours::deepskyblue);
     startTimerHz(60);
     addAndMakeVisible(visual);
@@ -86,11 +85,8 @@ AudioPluginAudioProcessorEditor::AudioPluginAudioProcessorEditor (AudioPluginAud
     distortionPassesSlider.setSliderStyle (juce::Slider::IncDecButtons);
     distortionPassesSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 60, 24);
 
-    //Initialize algButton text
-    const juce::StringArray algChoices { "Soft Clip", "Hard Clip", "Foldback", "Downsample"};
-    int idx = static_cast<int>(std::round(processorRef.getState().getRawParameterValue("algButton")->load()));
-
-    algButton.setButtonText(algChoices[idx]);
+    //Initialize algButton text and knob labels from the saved parameter
+    applyAlgorithmUI(juce::jlimit(0, 3, juce::roundToInt(processorRef.getState().getRawParameterValue("algButton")->load())));
 
     algButton.onClick = [this]() {
 
@@ -102,37 +98,15 @@ AudioPluginAudioProcessorEditor::AudioPluginAudioProcessorEditor (AudioPluginAud
 
         algMenu.showMenuAsync(juce::PopupMenu::Options(),
             [this] (int result) {
-                if (result == 0) {//If no selection is made
-                    satSlider.setTextValueSuffix(" dB");
-                }
-                else if (result == 1) {
-                    algButton.setButtonText("Soft Clip");
-                    processorRef.getDistortion().setDistortionType(SoftClip);
+                if (result == 0) //If no selection is made
+                    return;
 
-                }
-                else if (result == 2) {
-                    algButton.setButtonText("Hard Clip");
-                    processorRef.getDistortion().setDistortionType(HardClip);
-                }
-                else if (result == 3) {
-                    algButton.setButtonText("Foldback");
-                    processorRef.getDistortion().setDistortionType(Foldback);
-                }
-                else if (result == 4) {
-                    algButton.setButtonText("Downsample");
-                    processorRef.getDistortion().setDistortionType(Downsample);
-                    satLabel.setText("Crush", juce::dontSendNotification);
-                    threshSlider.setEnabled(false);
-                    satSlider.textFromValueFunction = [] (double v) {
-                        return juce::String(juce::roundToInt(v)) + " samples";};
-                }
-                if (result != 4) {//When downsample is not selected
-                    satLabel.setText("Drive", juce::dontSendNotification);
-                    threshSlider.setEnabled(true);
-                    satSlider.textFromValueFunction = [] (double v) {
-                        return juce::String(v, 2) + " dB";};
-                }
-                satSlider.updateText();
+                const int idx = result - 1;
+                //Write to the parameter so the processor, host automation, and project saves all see the change
+                if (auto* param = processorRef.getState().getParameter("algButton"))
+                    param->setValueNotifyingHost(param->convertTo0to1(static_cast<float>(idx)));
+
+                applyAlgorithmUI(idx);
         });
     };
 
@@ -297,6 +271,26 @@ AudioPluginAudioProcessorEditor::~AudioPluginAudioProcessorEditor()
 {
 }
 
+void AudioPluginAudioProcessorEditor::applyAlgorithmUI (int idx)
+{
+    const juce::StringArray algChoices { "Soft Clip", "Hard Clip", "Foldback", "Downsample"};
+    algButton.setButtonText(algChoices[idx]);
+
+    if (idx == Downsample) {
+        satLabel.setText("Crush", juce::dontSendNotification);
+        threshSlider.setEnabled(false);
+        satSlider.textFromValueFunction = [] (double v) {
+            return juce::String(juce::roundToInt(v)) + " samples";};
+    }
+    else {
+        satLabel.setText("Drive", juce::dontSendNotification);
+        threshSlider.setEnabled(true);
+        satSlider.textFromValueFunction = [] (double v) {
+            return juce::String(v, 2) + " dB";};
+    }
+    satSlider.updateText();
+}
+
 //==============================================================================
 void AudioPluginAudioProcessorEditor::paint (juce::Graphics& g)
 {
@@ -323,6 +317,7 @@ void AudioPluginAudioProcessorEditor::resized()
     const int compressionCenterX = getWidth() - distortionCenterX;
 
     visual.setBounds(40,525, 120 ,120);
+    visual.setBufferSize(visual.getWidth());   //1 column per pixel; more columns than pixels can't be shown
     distortionHeader.setBounds(distortionCenterX - 75,-40, 150 ,150);
     compressionHeader.setBounds(compressionCenterX - 75,-40, 150 ,150);
     envelopeHeader.setBounds(centerX - 75, getHeight() / 5 * 3, 150, 150);

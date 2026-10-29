@@ -71,8 +71,10 @@ void AudioPluginAudioProcessor::prepareToPlay (double sampleRate, int samplesPer
     smoothedReso.setTargetValue(state.getRawParameterValue("resonance")->load());*/
 
 
-    //Visualizer--------------------------------------------------------------------------------------------------------
+    //Buffers--------------------------------------------------------------------------------------------------------
     visualizerBuffer.setSize(getTotalNumOutputChannels(), samplesPerBlock);
+    dryBuffer.setSize(getTotalNumOutputChannels(), samplesPerBlock);
+
     juce::ignoreUnused (sampleRate, samplesPerBlock);
 }
 
@@ -93,10 +95,13 @@ void AudioPluginAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     smoothedEnvRelease.setTargetValue(state.getRawParameterValue("envRelease")->load());
     smoothedEnvDynamix.setTargetValue(state.getRawParameterValue("envDynamix")->load());
 
-    preEnvelopeFollower.setEnvAttack(smoothedEnvAttack.getNextValue());
-    preEnvelopeFollower.setEnvRelease(smoothedEnvRelease.getNextValue());
-    postEnvelopeFollower.setEnvAttack(smoothedEnvAttack.getNextValue());
-    postEnvelopeFollower.setEnvRelease(smoothedEnvRelease.getNextValue());
+
+    const float smoothedEnvAttackValue = smoothedEnvAttack.getNextValue();
+    const float smoothedEnvReleaseValue = smoothedEnvRelease.getNextValue();
+    preEnvelopeFollower.setEnvAttack(smoothedEnvAttackValue);
+    preEnvelopeFollower.setEnvRelease(smoothedEnvReleaseValue);
+    postEnvelopeFollower.setEnvAttack(smoothedEnvAttackValue);
+    postEnvelopeFollower.setEnvRelease(smoothedEnvReleaseValue);
 
     //Distortion--------------------------------------------------------------------------------------------------------
     distortion.setDrive(juce::Decibels::decibelsToGain(state.getRawParameterValue("drive")->load()));
@@ -104,6 +109,8 @@ void AudioPluginAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     distortion.setOutput(juce::Decibels::decibelsToGain(state.getRawParameterValue("output")->load()));
     distortion.setMix(state.getRawParameterValue("mix")->load());
     distortion.setNumPasses(juce::roundToInt(state.getRawParameterValue("distortionPasses")->load()));
+    distortion.setDistortionType (static_cast<DistortionType> (
+        juce::jlimit (0, 3, juce::roundToInt (state.getRawParameterValue ("algButton")->load()))));
 
     //Compressor--------------------------------------------------------------------------------------------------------
     compressor.setEnvAttack(state.getRawParameterValue("compAttack")->load());
@@ -130,19 +137,52 @@ void AudioPluginAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         filter.myProcess(juce::dsp::AudioBlock<float>(buffer));
     }*/
 
-    //Distortion processing
-    distortion.distProcess(buffer);
+    //New buffer for dry signal to use in envelope follower
+    if (postEnvelopeFollower.getActivation()){ dryBuffer.makeCopyOf(buffer, true); }
 
-    //Compressor processing
-    if (compressor.getActivation()) {
-        for (int s = 0; s < buffer.getNumSamples(); s++) {
-            postEnvelopeFollower.setEnvDynamix(smoothedEnvDynamix.getNextValue());
-            for (int c = 0; c < totalNumInputChannels; c++) {
-                buffer.setSample(c, s, compressor.compProcessSample(buffer.getSample(c, s), c));
+    if (routing == DistFirst) {
+        //Distortion processing
+        distortion.distProcess(buffer);
+
+        //Compressor processing
+        if (compressor.getActivation()) {
+            for (int s = 0; s < buffer.getNumSamples(); s++) {
+                compressor.advanceParameters();
+                for (int c = 0; c < totalNumInputChannels; c++) {
+                    buffer.setSample(c, s, compressor.compProcessSample(buffer.getSample(c, s), c));
+                }
             }
         }
     }
+    else {
+        //Compressor processing
+        if (compressor.getActivation()) {
+            for (int s = 0; s < buffer.getNumSamples(); s++) {
+                compressor.advanceParameters();
+                for (int c = 0; c < totalNumInputChannels; c++) {
+                    buffer.setSample(c, s, compressor.compProcessSample(buffer.getSample(c, s), c));
+                }
+            }
+        }
 
+        //Distortion processing
+        distortion.distProcess(buffer);
+    }
+
+
+    //Gain match w/ envelope follower
+    if (postEnvelopeFollower.getActivation()) {
+        for (int s = 0; s < buffer.getNumSamples(); s++) {
+            postEnvelopeFollower.setEnvDynamix(smoothedEnvDynamix.getNextValue());
+            for (int c = 0; c < totalNumInputChannels; c++) {
+                preEnvelopeFollower.followEnv(dryBuffer.getSample(c, s), c);
+                postEnvelopeFollower.followEnv(buffer.getSample(c, s), c);
+                const float postEnvSignal = buffer.getSample(c, s) *
+                    postEnvelopeFollower.computeCorrectionGain(preEnvelopeFollower.getEnvPerChannel()[c], c);
+                buffer.setSample(c, s, postEnvelopeFollower.useDynamix(buffer.getSample(c, s), postEnvSignal));
+            }
+        }
+    }
     //Master gain
     for (int s = 0; s < buffer.getNumSamples(); s++) {
         const float masterGain = juce::Decibels::decibelsToGain(smoothedMasterGain.getNextValue());
@@ -150,9 +190,6 @@ void AudioPluginAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             buffer.setSample(c, s, buffer.getSample(c, s) * masterGain);
         }
     }
-
-    distortion.setDistortionType (static_cast<DistortionType> (
-    juce::jlimit (0, 3, (int) std::round (state.getRawParameterValue ("algButton")->load()))));
 
     /*
     for (int sample = 0; sample < buffer.getNumSamples(); ++sample) {
