@@ -2,9 +2,8 @@
 
 #include <juce_audio_utils/gui/juce_AudioVisualiserComponent.h>
 #include "PluginProcessor.h"
-#include "Distortion.h"
-#include "EnvelopeFollower.h"
-#include "Compressor.h"
+#include "DynaLookAndFeel.h"
+#include "DynaComponents.h"
 //#include "melatonin_inspector/melatonin_inspector.h"
 
 
@@ -29,12 +28,13 @@ public:
 };
 
 //==============================================================================
+//Layout and styling follow UI_DESIGN.md. Every control is bound to its parameter through an attachment;
+//the processor reads all parameters (including on/off and routing) in processBlock.
 class AudioPluginAudioProcessorEditor final : public juce::AudioProcessorEditor, juce::Timer
 {
 public:
     explicit AudioPluginAudioProcessorEditor (AudioPluginAudioProcessor&);
     ~AudioPluginAudioProcessorEditor() override;
-
 
     //==============================================================================
     void paint (juce::Graphics&) override;
@@ -45,105 +45,43 @@ public:
 private:
     AudioPluginAudioProcessor& processorRef;
 
-    juce::Label distortionHeader{"distortionHeader", "DISTORTION"};
-    juce::Label compressionHeader{"compressionHeader", "COMPRESSION"};
-    juce::Label envelopeHeader{"envelopeHeader", "DYNAMICS"};
+    //Declared before every component so it outlives them
+    DynaLookAndFeel lookAndFeel;
 
-    //Distortion
+    //Header------------------------------------------------------------------------------------------------------------
+    juce::TextButton routingButton;
+    std::unique_ptr<juce::ParameterAttachment> routingAttachment;
+    DetailedVisualiser visual {1};
+    Knob masterKnob;
+
+    //Distortion--------------------------------------------------------------------------------------------------------
     juce::ToggleButton distortionButton;
     juce::AudioProcessorValueTreeState::ButtonAttachment distortionButtonAttachment;
-
-    juce::TextButton algButton;
-
-    juce::Slider satSlider;
-    juce::Slider threshSlider;
-    juce::Slider outputSlider;
-    juce::Slider mixSlider;
-
-    juce::Label satLabel{"Drive Label", "Drive"};
-    juce::Label threshLabel{"Thresh Label", "Thresh"};
-    juce::Label outputLabel{"Output Label", "Output"};
-    juce::Label mixLabel{"Mix Label", "Mix"};
-    juce::AudioProcessorValueTreeState::SliderAttachment satSliderAttachment;
-    juce::AudioProcessorValueTreeState::SliderAttachment threshSliderAttachment;
-    juce::AudioProcessorValueTreeState::SliderAttachment outputSliderAttachment;
-    juce::AudioProcessorValueTreeState::SliderAttachment mixSliderAttachment;
-
-    juce::Slider distortionPassesSlider;
-    juce::Label distortionPassesLabel{"distortionPasses", "Passes"};
-    juce::AudioProcessorValueTreeState::SliderAttachment distortionPassesSliderAttachment;
-
-    juce::ToggleButton oversampleButton{"Oversample"};
+    juce::ComboBox algBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> algAttachment;
+    Knob driveKnob, threshKnob, mixKnob, outputKnob;
+    Stepper distortionPasses;
+    juce::ToggleButton oversampleButton;
     juce::AudioProcessorValueTreeState::ButtonAttachment oversampleButtonAttachment;
 
-    DetailedVisualiser visual {1};
-
-
-    //Compressor
+    //Multiband---------------------------------------------------------------------------------------------------------
     juce::ToggleButton compressorButton;
     juce::AudioProcessorValueTreeState::ButtonAttachment compressorButtonAttachment;
+    RangeBar threshRange;
+    Knob ratioKnob, compAttackKnob, compReleaseKnob;
+    Stepper compressorPasses;
 
-    juce::Slider compThreshHighSlider, compThreshLowSlider, compRatioSlider, compAttackSlider, compReleaseSlider;
-    juce::AudioProcessorValueTreeState::SliderAttachment
-        compThreshHighSliderAttachment,
-        compThreshLowSliderAttachment,
-        compRatioSliderAttachment,
-        compAttackSliderAttachment,
-        compReleaseSliderAttachment;
-    juce::Label compThreshHighLabel{"compThreshHighLabel", "High Thresh"};
-    juce::Label compThreshLowLabel{"compThreshLowLabel", "Low Thresh"};
-    juce::Label compRatioLabel{"compRatioLabel", "Ratio"};
-    juce::Label compAttackLabel{"compAttackLabel", "Attack"};
-    juce::Label compReleaseLabel{"compReleaseLabel", "Release"};
-
-    juce::Slider compressorPassesSlider;
-    juce::Label compressorPassesLabel{"compressorPasses", "Passes"};
-    juce::AudioProcessorValueTreeState::SliderAttachment compressorPassesSliderAttachment;
-
-
-    //Envelope Follower
+    //Dynamics----------------------------------------------------------------------------------------------------------
     juce::ToggleButton envelopeButton;
     juce::AudioProcessorValueTreeState::ButtonAttachment envelopeButtonAttachment;
+    Knob dynamixKnob, envAttackKnob, envReleaseKnob;
 
-    juce::Slider envAttackSlider, envReleaseSlider, envDynamixSlider;
-    juce::AudioProcessorValueTreeState::SliderAttachment envAttackSliderAttachment, envReleaseSliderAttachment, envDynamixSliderAttachment;
+    //Computed in resized(), used by paint()
+    juce::Rectangle<int> headerArea, distortionCard, multibandCard, dynamicsCard;
 
-    juce::Label envAttackLabel{"envAttackLabel", "Attack"};
-    juce::Label envReleaseLabel{"envReleaseLabel", "Release"};
-    juce::Label envDynamixLabel{"envDynamixLabel", "DynaMix"};
-
-    //General
-    juce::Slider masterGainSlider;
-    juce::AudioProcessorValueTreeState::SliderAttachment masterGainSliderAttachment;
-
-    juce::Label masterGainLabel{"masterGain", "Master Vol."};
-
-    juce::TextButton routingButton;
-
-    //Text choice button attachments
-    juce::ComboBox algBox, routingBox;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> algAttachment, routingAttachment;
+    void setupPowerButton (juce::ToggleButton& button);
     void applyAlgorithmUI (int idx);
+    void updateSectionDimming();
 
-
-
-    //Filter
-    /*juce::TextButton filterTypeButton;
-    juce::ToggleButton preButton;
-    juce::ToggleButton postButton;
-    juce::ToggleButton offButton;
-
-    juce::AudioProcessorValueTreeState::SliderAttachment cutoffSliderAttachment;
-    juce::AudioProcessorValueTreeState::SliderAttachment resoSliderAttachment;
-
-    juce::Slider cutoffSlider;
-    juce::Slider resoSlider;
-
-    juce::Label cutoffLabel{"Cutoff Label", "Cutoff (Hz)"};
-    juce::Label resoLabel{"Resonance Label", "Res/Q"};
-    juce::Label preLabel{"Pre Label", "Pre"};
-    juce::Label postLabel{"Post Label", "Post"};
-    juce::Label offLabel{"Off Label", "Off"};*/
     //melatonin::Inspector inspector { *this };
 };
-

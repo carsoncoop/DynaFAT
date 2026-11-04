@@ -130,6 +130,15 @@ void AudioPluginAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     compressor.setRatio(state.getRawParameterValue("compRatio")->load());
     compressor.setNumPasses(juce::roundToInt(state.getRawParameterValue("compressorPasses")->load()));
 
+    //Section on/off and routing. Read from the parameters every block so saved projects, presets and automation
+    //apply even when the editor isn't open.
+    distortion.setActivation(state.getRawParameterValue("distortionButton")->load() > 0.5f);
+    compressor.setActivation(state.getRawParameterValue("compressorButton")->load() > 0.5f);
+    const bool envelopeOn = state.getRawParameterValue("envelopeButton")->load() > 0.5f;
+    preEnvelopeFollower.setActivation(envelopeOn);
+    postEnvelopeFollower.setActivation(envelopeOn);
+    routing = juce::roundToInt(state.getRawParameterValue("routingButton")->load()) == 0 ? DistFirst : CompFirst;
+
     //General-----------------------------------------------------------------------------------------------------------
     smoothedMasterGain.setTargetValue(state.getRawParameterValue("masterGain")->load());
 

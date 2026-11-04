@@ -35,6 +35,8 @@ CPMAddPackage(
 set(SourceFiles
         Source/PluginEditor.cpp
         Source/PluginEditor.h
+        Source/DynaLookAndFeel.h
+        Source/DynaComponents.h
         Source/PluginProcessor.cpp
         Source/PluginProcessor.h
         Source/EnvelopeFollower.h
