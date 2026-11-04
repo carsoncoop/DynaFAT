@@ -52,11 +52,20 @@ void AudioPluginAudioProcessor::prepareToPlay (double sampleRate, int samplesPer
         state.getRawParameterValue("compRatio")->load()
         );
 
-    distortion.prepare(getSampleRate(), juce::Decibels::decibelsToGain(state.getRawParameterValue("drive")->load()),
+    distortion.prepare(spec, juce::Decibels::decibelsToGain(state.getRawParameterValue("drive")->load()),
         juce::Decibels::decibelsToGain(state.getRawParameterValue("thresh")->load()),
         state.getRawParameterValue("mix")->load(),
         juce::Decibels::decibelsToGain(state.getRawParameterValue("output")->load()),
         juce::roundToInt(state.getRawParameterValue("distortionPasses")->load()));
+
+    //Oversampling adds latency. Report it so the host can compensate (it's the same whether the toggle is on or off),
+    //and delay the dry copy by the same amount so the envelope follower compares aligned signals.
+    const int distLatency = juce::roundToInt(distortion.getLatencyInSamples());
+    setLatencySamples(distLatency);
+    dryDelay.prepare(spec);
+    dryDelay.setMaximumDelayInSamples(juce::jmax(1, distLatency));
+    dryDelay.setDelay(static_cast<float>(distLatency));
+    dryDelay.reset();
 
 
 
@@ -111,6 +120,7 @@ void AudioPluginAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     distortion.setNumPasses(juce::roundToInt(state.getRawParameterValue("distortionPasses")->load()));
     distortion.setDistortionType (static_cast<DistortionType> (
         juce::jlimit (0, 3, juce::roundToInt (state.getRawParameterValue ("algButton")->load()))));
+    distortion.setOversampling(state.getRawParameterValue("oversampleButton")->load() > 0.5f);
 
     //Compressor--------------------------------------------------------------------------------------------------------
     compressor.setEnvAttack(state.getRawParameterValue("compAttack")->load());
@@ -138,11 +148,15 @@ void AudioPluginAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }*/
 
     //New buffer for dry signal to use in envelope follower
-    if (postEnvelopeFollower.getActivation()){ dryBuffer.makeCopyOf(buffer, true); }
+    if (postEnvelopeFollower.getActivation()) {
+        dryBuffer.makeCopyOf(buffer, true);
+        juce::dsp::AudioBlock<float> dryBlock(dryBuffer);
+        dryDelay.process(juce::dsp::ProcessContextReplacing<float>(dryBlock));
+    }
 
     if (routing == DistFirst) {
         //Distortion processing
-        distortion.distProcess(buffer);
+        if (distortion.getActivation()) { distortion.distProcess(buffer); }
 
         //Compressor processing
         if (compressor.getActivation()) {
@@ -166,7 +180,7 @@ void AudioPluginAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         }
 
         //Distortion processing
-        distortion.distProcess(buffer);
+        if (distortion.getActivation()) { distortion.distProcess(buffer); }
     }
 
 
@@ -486,8 +500,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout AudioPluginAudioProcessor::c
 
     addChoiceParam("algButton", "algButton", {"Soft Clip", "Hard Clip", "Foldback", "Downsample"}, 0);
     addChoiceParam("routingButton", "routingButton", {"Distortion -> Compression", "Compression -> Distortion"}, 0);
+    addBoolParam("distortionButton", "distortionButton", true);
     addBoolParam("compressorButton", "compressorButton", true);
     addBoolParam("envelopeButton", "envelopeButton", true);
+    addBoolParam("oversampleButton", "oversampleButton", true);
 
     return layout;
 }

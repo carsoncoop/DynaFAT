@@ -20,11 +20,14 @@ void AudioPluginAudioProcessorEditor::timerCallback()
 AudioPluginAudioProcessorEditor::AudioPluginAudioProcessorEditor (AudioPluginAudioProcessor& p)
     : AudioProcessorEditor (&p), processorRef (p),
 
+    distortionButtonAttachment(processorRef.getState(), "distortionButton", distortionButton),
+
     satSliderAttachment(processorRef.getState(), "drive", satSlider),
     threshSliderAttachment(processorRef.getState(), "thresh", threshSlider),
     outputSliderAttachment(processorRef.getState(), "output", outputSlider),
     mixSliderAttachment(processorRef.getState(), "mix", mixSlider),
     distortionPassesSliderAttachment(processorRef.getState(), "distortionPasses", distortionPassesSlider),
+    oversampleButtonAttachment(processorRef.getState(), "oversampleButton", oversampleButton),
     /*cutoffSliderAttachment(processorRef.getState(), "cutoff", cutoffSlider),
     resoSliderAttachment(processorRef.getState(), "resonance", resoSlider),*/
     compressorButtonAttachment(processorRef.getState(), "compressorButton", compressorButton),
@@ -75,6 +78,18 @@ AudioPluginAudioProcessorEditor::AudioPluginAudioProcessorEditor (AudioPluginAud
     addAndMakeVisible(visual);
 
     //Distortion Parameters---------------------------------------------------------------------------------------------
+    addAndMakeVisible(distortionButton);
+
+    //Initialize distortionButton toggle
+    distortionButton.setToggleState(processorRef.getState().getRawParameterValue("distortionButton")->load() > 0.5f, juce::dontSendNotification);
+    distortionButton.onClick = [this] {
+        if (distortionButton.getToggleState()) {
+            processorRef.getDistortion().setActivation(true);
+        }
+        else {
+            processorRef.getDistortion().setActivation(false);
+        }
+    };
 
     setupKnob(satSlider, satLabel);
     setupKnob(threshSlider, threshLabel);
@@ -84,6 +99,9 @@ AudioPluginAudioProcessorEditor::AudioPluginAudioProcessorEditor (AudioPluginAud
     setupKnob(distortionPassesSlider, distortionPassesLabel);
     distortionPassesSlider.setSliderStyle (juce::Slider::IncDecButtons);
     distortionPassesSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 60, 24);
+
+    //The attachment keeps the button and the parameter in sync; the processor reads the parameter each block
+    addAndMakeVisible(oversampleButton);
 
     //Initialize algButton text and knob labels from the saved parameter
     applyAlgorithmUI(juce::jlimit(0, 3, juce::roundToInt(processorRef.getState().getRawParameterValue("algButton")->load())));
@@ -325,6 +343,8 @@ void AudioPluginAudioProcessorEditor::resized()
     //Distortion Drawings-----------------------------------------------------------------------------------------------
 
     algButton.setBounds(distortionCenterX - 40, getHeight() / 5 - 80, 80, 30);
+    distortionButton.setBounds(algButton.getX() - 35, algButton.getY(), 30, 30);
+    oversampleButton.setBounds(algButton.getRight() + 5, algButton.getY() + 3, 100, 24);
 
     satSlider.setBounds(distortionCenterX - 45, getHeight() / 15 * 3 - 40, 90, 90);
     threshSlider.setBounds(distortionCenterX - 45, getHeight() / 15 * 5 - 40, 90, 90);

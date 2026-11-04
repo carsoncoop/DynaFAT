@@ -57,6 +57,8 @@ public:
     juce::AudioProcessorValueTreeState& getState() {return state;}
 
     juce::AudioBuffer<float> dryBuffer; //For envelope follower
+    //Delays dryBuffer by the distortion's oversampling latency so pre/post envelopes stay time-aligned
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::None> dryDelay;
     juce::AudioBuffer<float> visualizerBuffer;
 
     //Filter

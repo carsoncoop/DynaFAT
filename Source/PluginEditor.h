@@ -50,6 +50,9 @@ private:
     juce::Label envelopeHeader{"envelopeHeader", "DYNAMICS"};
 
     //Distortion
+    juce::ToggleButton distortionButton;
+    juce::AudioProcessorValueTreeState::ButtonAttachment distortionButtonAttachment;
+
     juce::TextButton algButton;
 
     juce::Slider satSlider;
@@ -69,6 +72,9 @@ private:
     juce::Slider distortionPassesSlider;
     juce::Label distortionPassesLabel{"distortionPasses", "Passes"};
     juce::AudioProcessorValueTreeState::SliderAttachment distortionPassesSliderAttachment;
+
+    juce::ToggleButton oversampleButton{"Oversample"};
+    juce::AudioProcessorValueTreeState::ButtonAttachment oversampleButtonAttachment;
 
     DetailedVisualiser visual {1};
 

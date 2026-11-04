@@ -12,15 +12,14 @@ Future Features:
 - Adjustable curve of envelope follower, allowing for a sharp J-curve (sharp vs. shallow fall off)
 - Allow user to save and load presets
 - "High quality" button that uses oversampling
+- Instead of restoring Dynamics, consider restoring LUFs
 
 Known bugs:
 - Alg options set to SoftClip whenever menu is closed.
 - Compressing even in dead zone.
+- Zipper artifacts on quiet inputs when compressor and dynamics are enabled
 
 Current To-Do List:
-- Distortion output parameter should apply on last pass only
-- Link channel gain on multiband compressor
-- Oversample with distortion
 - Change soft and hard clip algorithms to more efficient and clean curves like Saturator's
 
 Effect Class Layout:

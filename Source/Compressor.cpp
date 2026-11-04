@@ -105,8 +105,18 @@ float Compressor::computeGainChange(const int channelIndex, const int bandIndex,
     const float thresh_dB_low = currentThreshLow;
     const float ratio = currentRatio;
 
+    //Stereo-linked detection: use the loudest channel's envelope for this band/pass,
+    //so every channel receives the same gain change.
+    
+    juce::ignoreUnused(channelIndex);
+
     constexpr float eps = 1e-6f;
-    const float envLinear = std::max(envByPass[passIndex][channelIndex * 8 + bandIndex], eps);
+    float envLinear = eps;
+
+    for (unsigned int c = 0; c < numChannels; ++c) {
+        envLinear = std::max(envLinear, envByPass[passIndex][c * 8 + bandIndex]);
+    }
+
     const float env_dB = juce::Decibels::gainToDecibels(envLinear);
 
     float desiredGain_dB = 0.0f;
@@ -125,15 +135,7 @@ float Compressor::computeGainChange(const int channelIndex, const int bandIndex,
 
     return juce::Decibels::decibelsToGain(desiredGain_dB);
 
-    /*
-    // Smooth the gain in dB before converting back to linear.
-    float& currentGainDb = smoothedGainDbChannelByBand[channelIndex];
-    const float coeff = (desiredGain_dB < currentGainDb) ? envAttackCoeff : envReleaseCoeff;
-    currentGainDb += coeff * (desiredGain_dB - currentGainDb);
 
-    //Return linear gain (to multiply input sample)
-    return juce::Decibels::decibelsToGain(currentGainDb);
-    */
 
 }
 
