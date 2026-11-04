@@ -27,6 +27,10 @@ CPMAddPackage(
         GIT_TAG origin/master
 )
 
+# Melatonin Inspector (local clone next to this project).
+# The second argument is required because the folder is outside this source tree.
+# add_subdirectory(../melatonin_inspector ${CMAKE_BINARY_DIR}/melatonin_inspector)
+
 # Make sure you include any new source files here
 set(SourceFiles
         Source/PluginEditor.cpp
@@ -76,6 +80,8 @@ target_compile_definitions(${PROJECT_NAME}
 
 # JUCE libraries to bring into our project
 target_link_libraries(${PROJECT_NAME}
+        PRIVATE
+        #Melatonin::Inspector
         PUBLIC
         juce::juce_analytics
         juce::juce_audio_basics
@@ -91,3 +97,8 @@ target_link_libraries(${PROJECT_NAME}
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+
+
+
+

@@ -5,10 +5,9 @@
 #include "Distortion.h"
 #include "EnvelopeFollower.h"
 #include "Compressor.h"
+//#include "melatonin_inspector/melatonin_inspector.h"
 
 
-//AudioVisualiserComponent only fills the min/max shape, which has zero thickness at 1 sample per column.
-//Stroking the outline as well keeps the waveform visible at full detail.
 class DetailedVisualiser final : public juce::AudioVisualiserComponent
 {
 public:
@@ -139,5 +138,6 @@ private:
     juce::Label preLabel{"Pre Label", "Pre"};
     juce::Label postLabel{"Post Label", "Post"};
     juce::Label offLabel{"Off Label", "Off"};*/
+    //melatonin::Inspector inspector { *this };
 };
 
