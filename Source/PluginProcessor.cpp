@@ -112,6 +112,11 @@ void AudioPluginAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     postEnvelopeFollower.setEnvAttack(smoothedEnvAttackValue);
     postEnvelopeFollower.setEnvRelease(smoothedEnvReleaseValue);
 
+    //Both followers must use the same curve, or the pre/post correction ratio gets biased
+    const float envCurve = state.getRawParameterValue("envCurve")->load();
+    preEnvelopeFollower.setEnvCurve(envCurve);
+    postEnvelopeFollower.setEnvCurve(envCurve);
+
     //Distortion--------------------------------------------------------------------------------------------------------
     distortion.setDrive(juce::Decibels::decibelsToGain(state.getRawParameterValue("drive")->load()));
     distortion.setThresh(juce::Decibels::decibelsToGain(state.getRawParameterValue("thresh")->load()));
@@ -488,26 +493,40 @@ juce::AudioProcessorValueTreeState::ParameterLayout AudioPluginAudioProcessor::c
     juce::NormalisableRange<float> cutoffRange(20.0f, 20000.0f);
     cutoffRange.setSkewForCentre(1000.0f);
 
+    //Attack/release knobs put 20 ms at 12 o'clock, so the short times get most of the knob's travel
+    auto timeRange = [](const float start, const float end) {
+        juce::NormalisableRange<float> range(start, end);
+        range.setSkewForCentre(20.0f);
+        return range;
+    };
+
+    //Envelope release curve: 0 = linear, 1 = exponential (default, centred), >1 = sharper J-shaped fall-off
+    juce::NormalisableRange<float> curveRange(0.0f, 3.0f);
+    curveRange.setSkewForCentre(1.0f);
+
     addFloatParam("drive", "drive", juce::NormalisableRange<float>(0.0f, 36.0f), 0.0f, " dB");
     addFloatParam("thresh", "thresh", juce::NormalisableRange<float>(-36.0f, 0.0f), 0.0f, " dB");
     addFloatParam("output", "output", juce::NormalisableRange<float>(-36.0f, 36.0f), 0.0f, " dB");
     addFloatParam("mix", "mix", juce::NormalisableRange<float>(0.0f, 100.0f), 100.0f, "%");
     //addFloatParam("cutoff", "cutoff", cutoffRange, 20000.0f, "Hz");
     //addFloatParam("resonance", "resonance", juce::NormalisableRange<float>(0.01f, 6.0f), 0.7f, "");
-    addFloatParam("envAttack", "envAttack", juce::NormalisableRange<float>(1.0f, 200.0f), 5.0f, " ms");
-    addFloatParam("envRelease", "envRelease", juce::NormalisableRange<float>(1.0f, 200.0f), 5.0f, " ms");
+    addFloatParam("envAttack", "envAttack", timeRange(1.0f, 200.0f), 5.0f, " ms");
+    addFloatParam("envRelease", "envRelease", timeRange(1.0f, 200.0f), 5.0f, " ms");
+    addFloatParam("envCurve", "envCurve", curveRange, 1.0f);
     addFloatParam("envDynamix", "envDynamix", juce::NormalisableRange<float>(0.0f, 100.0f), 100.0f, " %");
     addFloatParam("compThreshHigh", "compThreshHigh", juce::NormalisableRange<float>(-36.0f, 0.0f), -6.0f, " dB");
     addFloatParam("compThreshLow", "compThreshLow", juce::NormalisableRange<float>(-36.0f, 0.0f), -12.0f, " dB");
     addFloatParam("compRatio", "compRatio", juce::NormalisableRange<float>(1.0f, 10.0f), 3.0f, ":1");
-    addFloatParam("compAttack", "compAttack", juce::NormalisableRange<float>(1.0f, 200.0f), 15.0f, " ms");
-    addFloatParam("compRelease", "compRelease", juce::NormalisableRange<float>(2.0f, 200.0f), 15.0f, " ms");
+    addFloatParam("compAttack", "compAttack", timeRange(1.0f, 200.0f), 15.0f, " ms");
+    addFloatParam("compRelease", "compRelease", timeRange(2.0f, 200.0f), 15.0f, " ms");
     addFloatParam("masterGain", "masterGain", juce::NormalisableRange<float>(-36.0f, 36.0f), 0.0f, " dB");
 
     addIntParam("distortionPasses", "distortionPasses", juce::NormalisableRange<int>(1, 4), 1, "");
     addIntParam("compressorPasses", "compressorPasses", juce::NormalisableRange<int>(1, 4), 1, "");
 
-    addChoiceParam("algButton", "algButton", {"Soft Clip", "Hard Clip", "Foldback", "Downsample"}, 0);
+    //Downsample is hidden from users for now (also commented out of the editor's algorithm menu).
+    //Restore it by putting "Downsample" back as the 4th choice.
+    addChoiceParam("algButton", "algButton", {"Soft Clip", "Hard Clip", "Foldback" /*, "Downsample" */}, 0);
     addChoiceParam("routingButton", "routingButton", {"Distortion -> Compression", "Compression -> Distortion"}, 0);
     addBoolParam("distortionButton", "distortionButton", true);
     addBoolParam("compressorButton", "compressorButton", true);

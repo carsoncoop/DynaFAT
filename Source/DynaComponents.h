@@ -3,7 +3,70 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "DynaLookAndFeel.h"
 
+//Inline text box for typing an exact value. Enter or clicking away commits, Escape cancels.
+//Starts hidden; the owner calls begin() and handles the text in onCommit.
+class ValueEntry final : public juce::TextEditor {
+public:
+    std::function<void (const juce::String&)> onCommit;
+
+    ValueEntry() {
+        using namespace DynaColours;
+        setJustification (juce::Justification::centred);
+        setSelectAllWhenFocused (true);
+        setInputRestrictions (10, "0123456789.-");
+        setFont (DynaFonts::font (12.0f, true));
+        setIndents (2, 0);
+        setColour (backgroundColourId, panelRaised);
+        setColour (textColourId, accent);
+        setColour (highlightColourId, accentDim);
+        setColour (highlightedTextColourId, textPrimary);
+        setColour (outlineColourId, juce::Colours::transparentBlack);
+        setColour (focusedOutlineColourId, accent.withAlpha (0.5f));
+        setColour (juce::CaretComponent::caretColourId, accent);
+        setVisible (false);
+
+        onReturnKey = [this] { finish (true); };
+        onEscapeKey = [this] { finish (false); };
+        onFocusLost = [this] { finish (true); };
+    }
+
+    void begin (const juce::Rectangle<int> area, const juce::String& initialText) {
+        setBounds (area);
+        setText (initialText, false);
+        active = true;
+        setVisible (true);
+        grabKeyboardFocus();
+        selectAll();
+    }
+
+    bool isActive() const { return active; }
+
+private:
+    void finish (const bool commit) {
+        if (! active)
+            return;
+        active = false;  //Set first: hiding the box loses focus, which calls finish() again
+        const auto text = getText().trim();
+        setVisible (false);
+        if (commit && text.containsAnyOf ("0123456789") && onCommit != nullptr)
+            onCommit (text);
+        if (auto* parent = getParentComponent())
+            parent->repaint();
+    }
+
+    bool active = false;
+};
+
+//Sets a parameter from typed text as one undoable gesture. The parameter's own text parser handles suffixes
+//like " ms", and the result is clamped to the parameter's range.
+inline void setParameterFromText (juce::RangedAudioParameter& param, const juce::String& text) {
+    param.beginChangeGesture();
+    param.setValueNotifyingHost (param.getValueForText (text));
+    param.endChangeGesture();
+}
+
 //Rotary slider with relative vertical drag. Shift-drag is 10x finer. No popup menu or popup bubble.
+//Right-click is left to the owning Knob (it opens value entry), so it never starts a drag gesture.
 class DynaKnobSlider final : public juce::Slider {
 public:
     DynaKnobSlider() : juce::Slider (juce::Slider::RotaryVerticalDrag, juce::Slider::NoTextBox) {
@@ -14,6 +77,8 @@ public:
     }
 
     void mouseDown (const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu())
+            return;
         dragProportion = valueToProportionOfLength (getValue());
         lastDragY = e.position.y;
         juce::Slider::mouseDown (e);  //Starts the drag gesture (attachment begin/end) and handles double-click
@@ -39,29 +104,34 @@ private:
 
 //Knob + label. While hovered or dragged, the label is replaced in place by the value readout (accent colour),
 //and switches back 600 ms after the mouse leaves. Double-click resets to the parameter default.
+//Right-click the knob, or click its label/readout, to type an exact value.
 class Knob final : public juce::Component, private juce::Timer {
 public:
     enum class Layout { Vertical, Horizontal };  //Vertical: knob above label. Horizontal: label left of knob.
 
     Knob (juce::AudioProcessorValueTreeState& apvts, const juce::String& paramID, const juce::String& name,
-          const juce::String& suffix, const int decimals, const bool bipolar = false, const Layout layout = Layout::Vertical)
-        : labelText (name), layoutMode (layout), attachment (apvts, paramID, slider)
+          const juce::String& suffix, const int decimals_, const bool bipolar = false, const Layout layout = Layout::Vertical)
+        : labelText (name), layoutMode (layout), decimals (decimals_), param (apvts.getParameter (paramID)),
+          attachment (apvts, paramID, slider)
     {
         slider.getProperties().set ("bipolar", bipolar);
 
         //Replaces the attachment's text function with a compact one for the readout
-        slider.textFromValueFunction = [suffix, decimals] (const double v) {
-            return (decimals > 0 ? juce::String (v, decimals) : juce::String (juce::roundToInt (v))) + suffix;
+        slider.textFromValueFunction = [suffix, d = decimals] (const double v) {
+            return (d > 0 ? juce::String (v, d) : juce::String (juce::roundToInt (v))) + suffix;
         };
 
-        if (auto* p = apvts.getParameter (paramID))
-            slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+        if (param != nullptr)
+            slider.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
 
         slider.addMouseListener (this, false);
         slider.onValueChange = [this] { repaint(); };
         slider.onDragStart = [this] { dragging = true; showValue = true; stopTimer(); repaint(); };
         slider.onDragEnd = [this] { dragging = false; if (! hovering) startTimer (600); };
         addAndMakeVisible (slider);
+
+        entry.onCommit = [this] (const juce::String& text) { if (param != nullptr) setParameterFromText (*param, text); };
+        addChildComponent (entry);
     }
 
     juce::Slider& getSlider() { return slider; }
@@ -71,7 +141,17 @@ public:
         repaint();
     }
 
+    //Receives clicks from both this component and the slider (registered as a mouse listener)
+    void mouseDown (const juce::MouseEvent& e) override {
+        const bool onLabel = e.eventComponent == this && labelArea.contains (e.getPosition());
+        if (e.mods.isPopupMenu() || onLabel)
+            showEntry();
+    }
+
     void paint (juce::Graphics& g) override {
+        if (entry.isActive())
+            return;  //The text box covers the label
+
         const bool valueMode = showValue && isEnabled();
         const bool vertical = layoutMode == Layout::Vertical;
 
@@ -110,10 +190,22 @@ private:
         }
     }
 
+    void showEntry() {
+        if (! isEnabled() || param == nullptr)
+            return;
+        const double v = slider.getValue();
+        entry.begin (labelArea.expanded (2, 0).constrainedWithin (getLocalBounds()),
+                     decimals > 0 ? juce::String (v, decimals) : juce::String (juce::roundToInt (v)));
+        repaint();
+    }
+
     juce::String labelText;
     Layout layoutMode;
+    int decimals;
+    juce::RangedAudioParameter* param;
     DynaKnobSlider slider;  //Must be declared before the attachment
     juce::AudioProcessorValueTreeState::SliderAttachment attachment;
+    ValueEntry entry;
     juce::Rectangle<int> labelArea;
     bool hovering = false, dragging = false, showValue = false;
 };
@@ -274,6 +366,30 @@ public:
 
         slider.addMouseListener (this, false);
         addAndMakeVisible (slider);
+
+        //Typed values are clamped so Low can never go above High (or High below Low)
+        entry.onCommit = [this] (const juce::String& text) {
+            if (editingLow) {
+                const float v = lowParam.convertFrom0to1 (lowParam.getValueForText (text));
+                lowAttachment.setValueAsCompleteGesture (juce::jmin (v, static_cast<float> (slider.getMaxValue())));
+            }
+            else {
+                const float v = highParam.convertFrom0to1 (highParam.getValueForText (text));
+                highAttachment.setValueAsCompleteGesture (juce::jmax (v, static_cast<float> (slider.getMinValue())));
+            }
+        };
+        addChildComponent (entry);
+    }
+
+    //Click a dB readout (below the bar) to type a value. Clicks on the slider itself arrive here too, so ignore those.
+    void mouseDown (const juce::MouseEvent& e) override {
+        if (e.eventComponent != this || ! valueArea.contains (e.getPosition()) || ! isEnabled())
+            return;
+        editingLow = e.getPosition().x < valueArea.getCentreX();
+        constexpr int boxW = 56;
+        entry.begin (editingLow ? valueArea.withWidth (boxW) : valueArea.withLeft (valueArea.getRight() - boxW),
+                     juce::String (editingLow ? slider.getMinValue() : slider.getMaxValue(), 1));
+        repaint();
     }
 
     //Double-click arrives while the second click's drag gesture is still open, so set the value inside it
@@ -296,11 +412,16 @@ public:
         g.drawText ("LOW", lowLabelArea, juce::Justification::centredLeft, false);
         g.drawText ("HIGH", highLabelArea, juce::Justification::centredRight, false);
 
+        //The readout being typed into is covered by the text box
         g.setFont (DynaFonts::font (11.0f, true));
-        g.setColour (draggedThumb == 1 ? accent : textPrimary);
-        g.drawText (formatDb (slider.getMinValue()), valueArea, juce::Justification::centredLeft, false);
-        g.setColour (draggedThumb == 2 ? accent : textPrimary);
-        g.drawText (formatDb (slider.getMaxValue()), valueArea, juce::Justification::centredRight, false);
+        if (! (entry.isActive() && editingLow)) {
+            g.setColour (draggedThumb == 1 ? accent : textPrimary);
+            g.drawText (formatDb (slider.getMinValue()), valueArea, juce::Justification::centredLeft, false);
+        }
+        if (! (entry.isActive() && ! editingLow)) {
+            g.setColour (draggedThumb == 2 ? accent : textPrimary);
+            g.drawText (formatDb (slider.getMaxValue()), valueArea, juce::Justification::centredRight, false);
+        }
     }
 
     void resized() override {
@@ -323,6 +444,8 @@ private:
     juce::RangedAudioParameter& lowParam;
     juce::RangedAudioParameter& highParam;
     juce::Slider slider;
+    ValueEntry entry;
+    bool editingLow = true;
     int draggedThumb = -1;
     juce::Rectangle<int> lowLabelArea, highLabelArea, valueArea;
     juce::ParameterAttachment lowAttachment, highAttachment;  //Declared last: their callbacks touch the slider

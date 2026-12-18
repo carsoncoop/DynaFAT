@@ -8,11 +8,9 @@ Requirements:
 - CMake
 - JUCE framework
 
-Future Features:
-- Adjustable curve of envelope follower, allowing for a sharp J-curve (sharp vs. shallow fall off)
+Future Features: 
 - Allow user to save and load presets
-- "High quality" button that uses oversampling
-- Instead of restoring Dynamics, consider restoring LUFs
+
 
 Known bugs:
 - Alg options set to SoftClip whenever menu is closed.
